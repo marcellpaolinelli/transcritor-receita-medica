@@ -193,6 +193,7 @@
 
   var PADRAO = {
     cabecalho: 'USO ORAL CONTÍNUO:',
+    cabecalhoSubcutaneo: 'USO SUBCUTÂNEO CONTÍNUO:',
     abreviacoes: [{ de: 'HCTZ', para: 'HIDROCLOROTIAZIDA' }],
     fixa: [
       { nome: 'VITAMINA B12', texto: FRASE_B12 },
@@ -300,6 +301,7 @@
     var c = campos || {};
     return {
       cabecalho: String(c.cabecalho || 'USO ORAL CONTÍNUO:').trim() || 'USO ORAL CONTÍNUO:',
+      cabecalhoSubcutaneo: String(c.cabecalhoSubcutaneo || 'USO SUBCUTÂNEO CONTÍNUO:').trim() || 'USO SUBCUTÂNEO CONTÍNUO:',
       abreviacoes: pares(c.abreviacoes).map(function (p) { return { de: p.de, para: p.para }; }),
       fixa: pares(c.fixa).map(function (p) { return { nome: p.de, texto: p.para }; }),
       jejum: linhasDe(c.jejum),
@@ -315,6 +317,7 @@
     var d = dict || dicionariosPadrao();
     return {
       cabecalho: d.cabecalho || 'USO ORAL CONTÍNUO:',
+      cabecalhoSubcutaneo: d.cabecalhoSubcutaneo || 'USO SUBCUTÂNEO CONTÍNUO:',
       abreviacoes: (d.abreviacoes || []).map(function (a) { return a.de + ' = ' + a.para; }).join('\n'),
       fixa: (d.fixa || []).map(function (f) { return f.nome + ' = ' + f.texto; }).join('\n'),
       jejum: (d.jejum || []).join('\n'),
@@ -572,7 +575,8 @@
     var f = fold(String(linha || '').replace(/^[-–—•*]\s*/, ''));
     if (!f) return false;
     if (dict && dict.cabecalho && fold(dict.cabecalho) === f) return true;
-    return f === 'uso oral continuo' || f === 'uso oral' || f === 'uso interno' || f === 'uso externo';
+    if (dict && dict.cabecalhoSubcutaneo && fold(dict.cabecalhoSubcutaneo) === f) return true;
+    return f === 'uso oral continuo' || f === 'uso oral' || f === 'uso interno' || f === 'uso externo' || f === 'uso subcutaneo continuo' || f === 'uso subcutaneo';
   }
 
   function fmtCanon(quartos) {
@@ -682,7 +686,7 @@
     });
     if (!partes.length) return '(REVISAR POSOLOGIA)';
     var meio = partes.length === 1 ? partes[0] : partes.length === 2 ? partes[0] + ' E ' + partes[1] : partes.slice(0, -1).join(', ') + ' E ' + partes[partes.length - 1];
-    return 'APLICAR ' + meio + ', VIA SUBCUTÂNEA';
+    return 'APLICAR ' + meio;
   }
 
   function aplicarCaps(frase, forma) {
@@ -923,13 +927,23 @@
     return blocosDeTexto(entrada, dict).map(function (b) { return interpretarBlocoTexto(b, dict); }).filter(Boolean);
   }
 
-  function formatarTexto(itens, cabecalho) {
+  function formatarTexto(itens, cabecalho, cabecalhoSub) {
     if (!itens.length) return '';
-    var head = upper(String(cabecalho || 'USO ORAL CONTÍNUO:').trim()) || 'USO ORAL CONTÍNUO:';
-    var blocos = itens.map(function (it) {
+    var headOral = upper(String(cabecalho || 'USO ORAL CONTÍNUO:').trim()) || 'USO ORAL CONTÍNUO:';
+    var headSub = upper(String(cabecalhoSub || 'USO SUBCUTÂNEO CONTÍNUO:').trim()) || 'USO SUBCUTÂNEO CONTÍNUO:';
+    function blocoItem(it) {
       return '-' + (it.nome || upper(it.original)) + '\n' + (it.posologia || '(REVISAR POSOLOGIA)');
+    }
+    var orais = [];
+    var insulinas = [];
+    itens.forEach(function (it) {
+      if (it.regra === 'insulina') insulinas.push(it);
+      else orais.push(it);
     });
-    return head + '\n\n' + blocos.join('\n\n') + '\n';
+    var partes = [];
+    if (orais.length) partes.push(headOral + '\n\n' + orais.map(blocoItem).join('\n\n'));
+    if (insulinas.length) partes.push(headSub + '\n\n' + insulinas.map(blocoItem).join('\n\n'));
+    return partes.join('\n\n') + '\n';
   }
 
   function formatarCodigo(itens) {
@@ -964,6 +978,7 @@
     var padraoTxt = textosDeDicionarios(dicionariosPadrao());
     if (out.insulina == null) out.insulina = padraoTxt.insulina;
     if (out.tarde16h == null) out.tarde16h = padraoTxt.tarde16h;
+    if (out.cabecalhoSubcutaneo == null) out.cabecalhoSubcutaneo = padraoTxt.cabecalhoSubcutaneo;
     return out;
   }
 
@@ -977,7 +992,7 @@
     var sentido = opt.sentido || 'auto';
     if (sentido !== 'codigo' && sentido !== 'texto') sentido = detectarSentido(entrada);
     var itens = sentido === 'texto' ? interpretarTexto(entrada, dict) : interpretarCodigo(entrada, dict);
-    var saida = sentido === 'texto' ? formatarCodigo(itens) : formatarTexto(itens, dict.cabecalho);
+    var saida = sentido === 'texto' ? formatarCodigo(itens) : formatarTexto(itens, dict.cabecalho, dict.cabecalhoSubcutaneo);
     return { sentido: sentido, saida: saida, itens: itens };
   }
 
@@ -1012,12 +1027,13 @@
   var confirma = document.getElementById('confirma-restaurar');
   var campos = {};
   var ESQUEMA = [
-    ['cabecalho', 'Cabeçalho', 'Linha do topo. Padrão: USO ORAL CONTÍNUO:', false],
+    ['cabecalho', 'Cabeçalho oral', 'Linha do topo dos orais. Padrão: USO ORAL CONTÍNUO:', false],
+    ['cabecalhoSubcutaneo', 'Cabeçalho subcutâneo', 'Linha acima da insulina. Padrão: USO SUBCUTÂNEO CONTÍNUO:', false],
     ['abreviacoes', 'Abreviações', 'SIGLA = EXPANSÃO', false],
     ['fixa', 'Posologias fixas', 'NOME = TEXTO. Ignora o código.', true],
     ['jejum', 'Lista de jejum', 'Um fármaco por linha. Ignora o código.', false],
     ['refeicoes', 'Lista de refeições', 'Um fármaco por linha.', false],
-    ['insulina', 'Insulina (uso subcutâneo)', 'Um fármaco por linha. A posologia sai em UI, via subcutânea.', false],
+    ['insulina', 'Insulina (uso subcutâneo)', 'Um fármaco por linha. A posologia sai em UI, sob o cabeçalho subcutâneo.', false],
     ['tarde16h', 'Segunda dose às 16h', 'Um fármaco por linha. No código 1-1-0, a 2ª dose sai como às 16h.', false],
     ['sais', 'Sais', 'Prefixo “SAL DE”, um por linha. Íon depois de DE não sai.', false],
     ['sufixos', 'Sufixos', 'Nunca removidos se forem a 1ª palavra.', false]
@@ -1184,7 +1200,7 @@
   if (salvo && typeof salvo === 'object') {
     var migrado = T.migrarDicionariosSalvos(salvo);
     preencher(migrado);
-    if ((migrado.fixa || '') !== (salvo.fixa || '') || (migrado.insulina || '') !== (salvo.insulina || '') || (migrado.tarde16h || '') !== (salvo.tarde16h || '')) gravar(migrado);
+    if ((migrado.fixa || '') !== (salvo.fixa || '') || (migrado.insulina || '') !== (salvo.insulina || '') || (migrado.tarde16h || '') !== (salvo.tarde16h || '') || (migrado.cabecalhoSubcutaneo || '') !== (salvo.cabecalhoSubcutaneo || '')) gravar(migrado);
   } else preencher(T.textosDeDicionarios(T.dicionariosPadrao()));
   gerar();
 })();

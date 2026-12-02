@@ -159,7 +159,7 @@
   <section class="dicionarios">
     <details>
       <summary>Dicionários</summary>
-      <p class="nota-dic">Editáveis e salvos só neste navegador. A prioridade é posologia fixa, depois jejum, depois refeições, depois a regra geral. Restaurar padrão descarta o que foi salvo aqui.</p>
+      <p class="nota-dic">Editáveis e salvos só neste navegador. A prioridade é posologia fixa, depois jejum, depois refeições, depois insulina, depois a regra das 16h, depois a regra geral. Restaurar padrão descarta o que foi salvo aqui.</p>
       <div class="grade-dic" id="grade-dic"></div>
       <div class="acoes" style="margin-top:12px">
         <button type="button" id="restaurar">Restaurar padrão</button>
@@ -209,6 +209,8 @@
     ],
     jejum: ['LEVOTIROXINA', 'PURAN', 'LEVOID', 'SYNTHROID', 'EUTHYROX'],
     refeicoes: ['METFORMINA', 'GLIFAGE'],
+    insulina: ['INSULINA NPH', 'INSULINA HUMANA NPH', 'NPH'],
+    tarde16h: ['FUROSEMIDA', 'LASIX'],
     sais: ['BESILATO', 'CLORIDRATO', 'DICLORIDRATO', 'MALEATO', 'SUCCINATO', 'TARTARATO', 'HEMITARTARATO', 'MESILATO', 'FUMARATO', 'HEMIFUMARATO', 'BROMIDRATO', 'HICLATO', 'ACETATO', 'VALERATO', 'SULFATO', 'CITRATO', 'FOSFATO', 'NITRATO', 'OXALATO'],
     sufixos: ['POTÁSSICA', 'POTÁSSICO', 'SÓDICA', 'SÓDICO', 'CÁLCICA', 'CÁLCICO', 'MAGNÉSICA', 'MAGNÉSICO', 'MONOSSÓDICO', 'DISSÓDICO', 'MONOIDRATADO', 'MONOIDRATADA', 'DI-HIDRATADO', 'DI-HIDRATADA', 'DIHIDRATADO', 'HIDRATADO', 'HIDRATADA']
   };
@@ -224,6 +226,8 @@
     'Citrato de potássio 10 ml 1-0-1',
     'B12 1000 mcg 1-0-0',
     'D-PREV 7000UI/SEM',
+    'Furosemida 40 mg 1-1-0',
+    'Insulina NPH 20-0-10',
     'Sinvastatina 20 mg 1/2-0-1/2'
   ].join('\n');
 
@@ -300,6 +304,8 @@
       fixa: pares(c.fixa).map(function (p) { return { nome: p.de, texto: p.para }; }),
       jejum: linhasDe(c.jejum),
       refeicoes: linhasDe(c.refeicoes),
+      insulina: linhasDe(c.insulina),
+      tarde16h: linhasDe(c.tarde16h),
       sais: linhasDe(c.sais),
       sufixos: linhasDe(c.sufixos)
     };
@@ -313,6 +319,8 @@
       fixa: (d.fixa || []).map(function (f) { return f.nome + ' = ' + f.texto; }).join('\n'),
       jejum: (d.jejum || []).join('\n'),
       refeicoes: (d.refeicoes || []).join('\n'),
+      insulina: (d.insulina || []).join('\n'),
+      tarde16h: (d.tarde16h || []).join('\n'),
       sais: (d.sais || []).join('\n'),
       sufixos: (d.sufixos || []).join('\n')
     };
@@ -555,6 +563,8 @@
     if (textoFixo(nome, dict)) return 'fixa';
     if (casaLista(nome, dict.jejum)) return 'jejum';
     if (casaLista(nome, dict.refeicoes)) return 'refeicoes';
+    if (casaLista(nome, dict.insulina)) return 'insulina';
+    if (casaLista(nome, dict.tarde16h)) return 'tarde16h';
     return 'geral';
   }
 
@@ -645,6 +655,36 @@
     return listar(pos, rotulosRefeicao(pos.length), forma);
   }
 
+  function fmtUI(quartos) {
+    if (quartos % 4 === 0) return String(quartos / 4);
+    if (quartos === 1) return '1/4';
+    if (quartos === 2) return '1/2';
+    if (quartos === 3) return '3/4';
+    if (quartos % 4 === 2 && quartos >= 6) return Math.floor(quartos / 4) + ' E 1/2';
+    return (quartos / 4).toString().replace('.', ',');
+  }
+
+  function ehFuro110(pos) {
+    return pos.length === 3 && pos[0] === 4 && pos[1] === 4 && pos[2] === 0;
+  }
+
+  function fraseTarde16h(pos, forma) {
+    return 'TOMAR ' + fmtTexto(pos[0], forma) + ' PELA MANHÃ E ' + fmtTexto(pos[1], forma) + ' ÀS 16H';
+  }
+
+  function fraseInsulina(pos) {
+    if (pos.every(function (q) { return q === 0; })) return null;
+    var rotulos = rotulosGeral(pos.length);
+    var partes = [];
+    pos.forEach(function (q, i) {
+      if (!q) return;
+      partes.push(fmtUI(q) + ' UI ' + rotulos[i]);
+    });
+    if (!partes.length) return '(REVISAR POSOLOGIA)';
+    var meio = partes.length === 1 ? partes[0] : partes.length === 2 ? partes[0] + ' E ' + partes[1] : partes.slice(0, -1).join(', ') + ' E ' + partes[partes.length - 1];
+    return 'APLICAR ' + meio + ', VIA SUBCUTÂNEA';
+  }
+
   function aplicarCaps(frase, forma) {
     if (forma !== 'capsula') return frase;
     return frase.replace(/COMPRIMIDOS/g, 'CÁPSULAS').replace(/COMPRIMIDO/g, 'CÁPSULA');
@@ -717,7 +757,11 @@
       });
     }
 
-    var frase = regra === 'refeicoes' ? fraseRefeicao(posicoes, forma) : fraseGeral(posicoes, forma);
+    var frase;
+    if (regra === 'refeicoes') frase = fraseRefeicao(posicoes, forma);
+    else if (regra === 'insulina') frase = fraseInsulina(posicoes);
+    else if (regra === 'tarde16h' && ehFuro110(posicoes)) frase = fraseTarde16h(posicoes, forma);
+    else frase = fraseGeral(posicoes, forma);
     if (extra) frase += ' ' + extra;
     return item(original, limpo.nome, warnings.length ? 'conferir' : 'ok', warnings, {
       posologia: frase, codigo: codigo, regra: regra, forma: forma
@@ -731,7 +775,7 @@
   }
 
   function extrairQ(trecho) {
-    var f = foldIdx(trecho).replace(/\d+(?:[.,]\d+)?(?:\/\d+(?:[.,]\d+)?)?\s*(?:mg|mcg|g|ui|ml|%)\b/g, ' ');
+    var f = foldIdx(trecho).replace(/\d+(?:[.,]\d+)?(?:\/\d+(?:[.,]\d+)?)?\s*(?:mg|mcg|g|ml|%)\b/g, ' ');
     var m = f.match(/(\d+)\s+e\s+1\s*\/\s*2/);
     if (m) return parseInt(m[1], 10) * 4 + 2;
     m = f.match(/½|¼|¾/);
@@ -753,23 +797,32 @@
   }
 
   function somarHorarios(f) {
-    var re = /\b(cafe da manha|cafe|manha|almoco|tarde|jantar|noite|deitar|ceia)\b/g;
-    var slots = [0, 0, 0];
-    var achou = false;
-    var prev = 0;
-    var atual = null;
+    var re = /\b(cafe da manha|cafe|manha|almoco|tarde|jantar|noite|deitar|ceia|16\s*h(?:s|oras)?)\b/g;
+    var achados = [];
     var m;
     while ((m = re.exec(f))) {
-      var tipo = m[1];
-      var slot = (tipo === 'cafe da manha' || tipo === 'cafe' || tipo === 'manha') ? 0 : (tipo === 'almoco' || tipo === 'tarde') ? 1 : 2;
-      var q = extrairQ(f.slice(prev, m.index));
+      achados.push({ tipo: m[1], inicio: m.index, fim: m.index + m[0].length });
+    }
+    if (!achados.length) return null;
+    var temAlmoco = achados.some(function (a) { return a.tipo === 'almoco'; });
+    var temTarde = achados.some(function (a) { return a.tipo === 'tarde'; });
+    var quatro = temAlmoco && temTarde;
+    var slots = quatro ? [0, 0, 0, 0] : [0, 0, 0];
+    var prev = 0;
+    var atual = null;
+    achados.forEach(function (a) {
+      var tipo = a.tipo;
+      var slot;
+      if (tipo === 'cafe da manha' || tipo === 'cafe' || tipo === 'manha') slot = 0;
+      else if (quatro) slot = (tipo === 'almoco') ? 1 : (tipo === 'tarde' || tipo.indexOf('16') === 0) ? 2 : 3;
+      else slot = (tipo === 'almoco' || tipo === 'tarde' || tipo.indexOf('16') === 0) ? 1 : 2;
+      var q = extrairQ(f.slice(prev, a.inicio));
       if (q != null) atual = q;
       if (atual == null) atual = 4;
       slots[slot] += atual;
-      prev = m.index + m[0].length;
-      achou = true;
-    }
-    return achou ? slots : null;
+      prev = a.fim;
+    });
+    return slots;
   }
 
   function codigoDaPosologia(texto) {
@@ -823,7 +876,7 @@
     if (uteis.length === 1) {
       var l = uteis[0].replace(/^[-–—•*]\s*/, '');
       var f = foldIdx(l);
-      var idx = f.search(/\btomar\b/);
+      var idx = f.search(/\b(?:tomar|aplicar)\b/);
       if (idx > 0) return { nome: l.slice(0, idx).trim(), posologia: l.slice(idx).trim(), original: uteis[0] };
       return { nome: l.trim(), posologia: '', original: uteis[0] };
     }
@@ -908,11 +961,14 @@
     });
     if (temGrupo && !temAddera) migradas.push('ADDERA = ' + FRASE_VITD);
     out.fixa = migradas.join('\n').replace(/\n{2,}/g, '\n').replace(/^\n|\n$/g, '');
+    var padraoTxt = textosDeDicionarios(dicionariosPadrao());
+    if (out.insulina == null) out.insulina = padraoTxt.insulina;
+    if (out.tarde16h == null) out.tarde16h = padraoTxt.tarde16h;
     return out;
   }
 
   function detectarSentido(entrada) {
-    return /\btomar\b/i.test(String(entrada || '')) ? 'texto' : 'codigo';
+    return /\b(?:tomar|aplicar)\b/i.test(String(entrada || '')) ? 'texto' : 'codigo';
   }
 
   function transcrever(entrada, opcoes) {
@@ -961,6 +1017,8 @@
     ['fixa', 'Posologias fixas', 'NOME = TEXTO. Ignora o código.', true],
     ['jejum', 'Lista de jejum', 'Um fármaco por linha. Ignora o código.', false],
     ['refeicoes', 'Lista de refeições', 'Um fármaco por linha.', false],
+    ['insulina', 'Insulina (uso subcutâneo)', 'Um fármaco por linha. A posologia sai em UI, via subcutânea.', false],
+    ['tarde16h', 'Segunda dose às 16h', 'Um fármaco por linha. No código 1-1-0, a 2ª dose sai como às 16h.', false],
     ['sais', 'Sais', 'Prefixo “SAL DE”, um por linha. Íon depois de DE não sai.', false],
     ['sufixos', 'Sufixos', 'Nunca removidos se forem a 1ª palavra.', false]
   ];
@@ -1126,7 +1184,7 @@
   if (salvo && typeof salvo === 'object') {
     var migrado = T.migrarDicionariosSalvos(salvo);
     preencher(migrado);
-    if ((migrado.fixa || '') !== (salvo.fixa || '')) gravar(migrado);
+    if ((migrado.fixa || '') !== (salvo.fixa || '') || (migrado.insulina || '') !== (salvo.insulina || '') || (migrado.tarde16h || '') !== (salvo.tarde16h || '')) gravar(migrado);
   } else preencher(T.textosDeDicionarios(T.dicionariosPadrao()));
   gerar();
 })();
